@@ -196,6 +196,15 @@ class WebVisualEditor {
       el.style[propY] = Math.round(y + (propY === 'top' ? dy : -dy)) + 'px';
     }
   }
+  // Nearest movable element of the clicked one, so that clicking a part of a movable
+  // element (e.g. a shape in a positioned SVG) selects the whole of it
+  selectableOf(el) {
+    if (!wve.config.enableMovingElements) { return el; }
+    for (let current = el; current && current !== document.body; current = current.parentElement) {
+      if (current.hasAttribute('wve-movable')) { return current; }
+    }
+    return el;
+  }
 
   saveState() {
     const state = Object.fromEntries(
@@ -587,9 +596,9 @@ class WebVisualEditor {
         }
       } else if (event.target !== document.body) {
         if (this.keyboard.Control) {
-          this.toggleSelection(event.target);
+          this.toggleSelection(this.selectableOf(event.target));
         } else {
-          this.select(event.target);
+          this.select(this.selectableOf(event.target));
         }
       }
       this.selector.style.display = 'none';
