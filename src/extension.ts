@@ -1,6 +1,5 @@
 import * as vscode from 'vscode';
-import * as path from 'path';
-import { VisualEditorProvider } from './visualEditor';
+import { VisualEditorProvider, resolveRootUri } from './visualEditor';
 
 function validateRootPath(outputChannel: vscode.OutputChannel) {
   const config = vscode.workspace.getConfiguration('webVisualEditor');
@@ -9,12 +8,7 @@ function validateRootPath(outputChannel: vscode.OutputChannel) {
   const workspaceFolders = vscode.workspace.workspaceFolders;
   if (!workspaceFolders || workspaceFolders.length === 0) { return; }
   // Validate against each workspace folder
-  const valid = workspaceFolders.some(folder => {
-    const workspaceRoot = folder.uri.fsPath;
-    const resolved = path.resolve(workspaceRoot, rootPath);
-    const relative = path.relative(workspaceRoot, resolved);
-    return !relative.startsWith('..') && !path.isAbsolute(relative);
-  });
+  const valid = workspaceFolders.some(folder => resolveRootUri(folder.uri, rootPath) !== undefined);
   if (!valid) {
     outputChannel.appendLine(
       `[Web Visual Editor] Warning: "webVisualEditor.rootPath" value "${rootPath}" is outside the workspace and will be ignored.`

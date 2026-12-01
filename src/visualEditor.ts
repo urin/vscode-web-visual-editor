@@ -10,6 +10,19 @@ interface SourceDomCache {
   byStartOffset: Map<number, Element>;
 }
 
+// Resolve `rootPath` against the workspace folder as a URI so that it also works for
+// remote workspaces (e.g. Remote - SSH), whose files are not on the local file system.
+// Returns undefined when the resolved path is outside the workspace folder.
+export function resolveRootUri(workspaceUri: vscode.Uri, rootPath: string): vscode.Uri | undefined {
+  const normalized = rootPath.replace(/\\/g, '/').replace(
+    /^\/?([a-zA-Z]):/, (_, drive: string) => `/${drive.toLowerCase()}:`
+  );
+  const resolved = path.posix.resolve(workspaceUri.path, normalized);
+  const relative = path.posix.relative(workspaceUri.path, resolved);
+  if (relative.startsWith('..') || path.posix.isAbsolute(relative)) { return undefined; }
+  return workspaceUri.with({ path: resolved });
+}
+
 export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
 
   public activeCode: vscode.TextDocument | null = null;
@@ -44,7 +57,7 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
     });
     // Process when file save
     vscode.workspace.onDidSaveTextDocument(document => {
-      this.resources.get(document.uri.fsPath)?.forEach(code => {
+      this.resources.get(document.uri.toString())?.forEach(code => {
         this.codes.get(code)!.forEach(({ webview }) => {
           this.updateWebview(webview, code);
         });
@@ -318,10 +331,7 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
     document.body.querySelectorAll('input[type=file]').forEach(el => el.setAttribute('disabled', ''));
     // - Replace URIs (mainly for CSS files) to be handled in sandbox of WebView
     // - Save resource path to update WebView when it changes
-    const curdir = path.dirname(code.uri.fsPath);
-    const workspaceFolder = vscode.workspace.getWorkspaceFolder(code.uri);
-    const workspaceRoot = workspaceFolder?.uri.fsPath ?? curdir;
-    const root = this.resolveRoot(config, workspaceRoot);
+    const { curdir, root } = this.resourceBases(config, code);
     (['href', 'src'] as const).forEach(attr => {
       document.querySelectorAll(`[${attr}]`).forEach(el => {
         this.rewriteResourceUri(el, attr, webview, code, curdir, root);
@@ -350,12 +360,9 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
       for (const src of globalScripts) {
         const el = document.createElement('script');
         if (this.isLocalResource(src)) {
-          const resolvedPath = path.join(
-            src.startsWith('/') ? root : curdir,
-            src.replace(/^\//, '')
-          );
-          this.addToResources(code, resolvedPath);
-          el.setAttribute('src', webview.asWebviewUri(vscode.Uri.file(resolvedPath)).toString());
+          const resolved = this.resolveLocalResource(src, curdir, root);
+          this.addToResources(code, resolved);
+          el.setAttribute('src', webview.asWebviewUri(resolved).toString());
         } else {
           el.setAttribute('src', src);
         }
@@ -367,14 +374,14 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
     link.setAttribute('rel', 'stylesheet');
     link.setAttribute('href',
       webview.asWebviewUri(
-        vscode.Uri.file(path.join(this.context.extensionPath, 'webview', 'style.css'))
+        vscode.Uri.joinPath(this.context.extensionUri, 'webview', 'style.css')
       ).toString()
     );
     document.head.appendChild(link);
     const script = document.createElement('script');
     script.setAttribute('src',
       webview.asWebviewUri(
-        vscode.Uri.file(path.join(this.context.extensionPath, 'webview', 'webview.js'))
+        vscode.Uri.joinPath(this.context.extensionUri, 'webview', 'webview.js')
       ).toString()
     );
     document.head.appendChild(script);
@@ -404,14 +411,31 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
   // Replace a local resource URI to be handled in sandbox of WebView
   private rewriteResourceUri(
     el: Element, attr: 'href' | 'src', webview: vscode.Webview,
-    code: vscode.TextDocument, curdir: string, root: string
+    code: vscode.TextDocument, curdir: vscode.Uri, root: vscode.Uri
   ) {
     if (el.tagName === 'A') { return; }
     const uri = el.getAttribute(attr);
     if (uri === null || !this.isLocalResource(uri)) { return; }
-    const resolvedPath = path.join(uri.startsWith('/') ? root : curdir, uri.replace(/^\//, ''));
-    this.addToResources(code, resolvedPath);
-    el.setAttribute(attr, webview.asWebviewUri(vscode.Uri.file(resolvedPath)).toString());
+    const resolved = this.resolveLocalResource(uri, curdir, root);
+    this.addToResources(code, resolved);
+    el.setAttribute(attr, webview.asWebviewUri(resolved).toString());
+  }
+
+  // NOTE Resolve as URIs, not as file system paths, so that the scheme and authority of
+  // remote documents (e.g. `vscode-remote://ssh-remote+host/...`) are preserved.
+  private resolveLocalResource(uri: string, curdir: vscode.Uri, root: vscode.Uri) {
+    const base = uri.startsWith('/') ? root : curdir;
+    let relative = uri.replace(/^\/+/, '').replace(/[?#].*$/, '');
+    try { relative = decodeURIComponent(relative); } catch { /* Use as is if malformed */ }
+    return base.with({ path: path.posix.resolve(base.path, relative) });
+  }
+
+  private resourceBases(config: vscode.WorkspaceConfiguration, code: vscode.TextDocument) {
+    const curdir = vscode.Uri.joinPath(code.uri, '..');
+    const workspaceRoot = vscode.workspace.getWorkspaceFolder(code.uri)?.uri ?? curdir;
+    const rootPath = config.get<string>('rootPath')?.trim();
+    const root = (rootPath && resolveRootUri(workspaceRoot, rootPath)) || workspaceRoot;
+    return { curdir, root };
   }
 
   private buildSourceDomCache(dom: JSDOM): SourceDomCache {
@@ -618,10 +642,7 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
     if (!this.isElementPatchSafe(oldDom, dom, oldTarget, target, change, offsetDelta)) {
       return false;
     }
-    const curdir = path.dirname(code.uri.fsPath);
-    const workspaceFolder = vscode.workspace.getWorkspaceFolder(code.uri);
-    const workspaceRoot = workspaceFolder?.uri.fsPath ?? curdir;
-    const root = this.resolveRoot(config, workspaceRoot);
+    const { curdir, root } = this.resourceBases(config, code);
     const allowScript = !!config.get<boolean>('allowScript');
     // `dom` is shared across all panels of this document and cached for the next edit,
     // so mutate a clone of the target subtree here rather than `target` itself -- href/src
@@ -677,22 +698,13 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
     });
   }
 
-  private addToResources(code: vscode.TextDocument, filepath: string) {
-    if (this.resources.has(filepath)) {
-      this.resources.get(filepath)?.add(code);
+  private addToResources(code: vscode.TextDocument, uri: vscode.Uri) {
+    const key = uri.toString();
+    if (this.resources.has(key)) {
+      this.resources.get(key)?.add(code);
     } else {
-      this.resources.set(filepath, new Set([code]));
+      this.resources.set(key, new Set([code]));
     }
-  }
-
-  private resolveRoot(config: vscode.WorkspaceConfiguration, workspaceRoot: string): string {
-    const rootPath = config.get<string>('rootPath')?.trim();
-    if (!rootPath) { return workspaceRoot; }
-    const resolved = path.resolve(workspaceRoot, rootPath);
-    // Reject paths outside the workspace
-    const relative = path.relative(workspaceRoot, resolved);
-    if (relative.startsWith('..') || path.isAbsolute(relative)) { return workspaceRoot; }
-    return resolved;
   }
 
   private isLocalResource(path: string) {
