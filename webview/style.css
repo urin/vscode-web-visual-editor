@@ -191,7 +191,6 @@ body :hover:not(:has(:hover), [wve-selected]) {
   all: unset;
   box-sizing: border-box;
   position: absolute;
-  margin-left: calc(-1 * var(--wve-toolbar-width) / var(--wve-zoom));
   width: 0;
   height: 0;
   background-color: oklch(50% 0 0 / 0.15);

@@ -13,18 +13,19 @@ class WebVisualEditor {
     ArrowUp: false,
     ArrowDown: false,
   };
+  // NOTE `clientX`/`clientY` are viewport coordinates, as are rectangles from `rectOf()`,
+  // while `selectorX`/`selectorY` are coordinates in which the selector is positioned,
+  // which scroll with the content
   mouse = {
     start: {
-      viewportX: 0,
-      viewportY: 0,
-      pageX: 0,
-      pageY: 0,
+      clientX: 0,
+      clientY: 0,
+      selectorX: 0,
+      selectorY: 0,
     },
     current: {
-      viewportX: 0,
-      viewportY: 0,
-      pageX: 0,
-      pageY: 0,
+      clientX: 0,
+      clientY: 0,
     }
   };
   toolbar = null;
@@ -73,8 +74,9 @@ class WebVisualEditor {
     el.setAttribute('draggable', 'false');
     el.dataset.wvePropX = propX;
     el.dataset.wvePropY = propY;
-    if (x.value !== 'auto') { el.style[propX] = x.toString(); }
-    if (y.value !== 'auto') { el.style[propY] = y.toString(); }
+    // NOTE Round since the computed value of a zoomed element can be fractional
+    if (x.value !== 'auto') { el.style[propX] = Math.round(x.value) + 'px'; }
+    if (y.value !== 'auto') { el.style[propY] = Math.round(y.value) + 'px'; }
     this.movables.push(el);
   }
   initSelector() {
@@ -145,29 +147,53 @@ class WebVisualEditor {
       + Array.from(el.classList).map(c => `.${c}`).join('')
     );
   }
-  realPositionOf(event) {
-    return Object.fromEntries(
-      ['clientX', 'clientY', 'pageX', 'pageY', 'movementX', 'movementY'].map(
-        key => [key, Math.round(event[key] / +this.zoom)]
-      )
-    );
+  updateMousePosition(position, event) {
+    position.clientX = event.clientX;
+    position.clientY = event.clientY;
   }
+  // Bounding rectangle of an element in the zoomed body, in viewport coordinates
+  // NOTE With the legacy CSS zoom, which the WebView of VS Code still uses on Chromium 148
+  // (where `currentCSSZoom` is not available), getBoundingClientRect() returns viewport
+  // coordinates divided by the zoom. With the standardized one, it returns them as is.
+  rectOf(el) {
+    const rect = el.getBoundingClientRect();
+    if ('currentCSSZoom' in el) { return rect; }
+    const zoom = +this.zoom;
+    return new DOMRect(rect.x * zoom, rect.y * zoom, rect.width * zoom, rect.height * zoom);
+  }
+  // Convert viewport coordinates into coordinates in which the selector is positioned
+  // NOTE Measure by actually placing the selector, and measure each time since both the
+  // viewport and the body can be scrolled.
+  selectorPositionOf(clientX, clientY) {
+    Object.assign(this.selector.style, {
+      display: 'block', left: '0px', top: '0px', width: '100px', height: '100px'
+    });
+    const gauge = this.rectOf(this.selector);
+    return {
+      x: (clientX - gauge.left) / (gauge.width / 100),
+      y: (clientY - gauge.top) / (gauge.height / 100)
+    };
+  }
+  isPointIn(rect, x, y) {
+    return rect.left <= x && x <= rect.right && rect.top <= y && y <= rect.bottom;
+  }
+  // Move an element by (dx, dy) in CSS pixels of the zoomed body
+  // NOTE Round the result since the computed value of a zoomed element can be fractional
+  // (e.g. 57.000003814697266 for 57px).
   moveElement(el, dx, dy) {
     if (dx === 0 && dy === 0) { return; }
-    dx = Math.trunc(dx);
-    dy = Math.trunc(dy);
     const styles = el.computedStyleMap();
     if (dx !== 0) {
       const propX = el.dataset.wvePropX;
       const valueX = styles.get(propX).value;
       const x = valueX === 'auto' ? 0 : valueX;
-      el.style[propX] = x + (propX === 'left' ? dx : -dx) + 'px';
+      el.style[propX] = Math.round(x + (propX === 'left' ? dx : -dx)) + 'px';
     }
     if (dy !== 0) {
       const propY = el.dataset.wvePropY;
       const valueY = styles.get(propY).value;
       const y = valueY === 'auto' ? 0 : valueY;
-      el.style[propY] = y + (propY === 'top' ? dy : -dy) + 'px';
+      el.style[propY] = Math.round(y + (propY === 'top' ? dy : -dy)) + 'px';
     }
   }
 
@@ -395,15 +421,13 @@ class WebVisualEditor {
   drawSelector = () => {
     if (this.operation !== 'selecting') { return; }
     requestAnimationFrame(this.drawSelector);
-    const [width, height] = [
-      Math.abs(this.mouse.current.pageX - this.mouse.start.pageX),
-      Math.abs(this.mouse.current.pageY - this.mouse.start.pageY)
-    ];
+    const start = { x: this.mouse.start.selectorX, y: this.mouse.start.selectorY };
+    const current = this.selectorPositionOf(this.mouse.current.clientX, this.mouse.current.clientY);
     const selector = this.selector;
-    selector.style.width = width + 'px';
-    selector.style.height = height + 'px';
-    selector.style.left = Math.min(this.mouse.start.pageX, this.mouse.current.pageX) + 'px';
-    selector.style.top = Math.min(this.mouse.start.pageY, this.mouse.current.pageY) + 'px';
+    selector.style.width = Math.abs(current.x - start.x) + 'px';
+    selector.style.height = Math.abs(current.y - start.y) + 'px';
+    selector.style.left = Math.min(start.x, current.x) + 'px';
+    selector.style.top = Math.min(start.y, current.y) + 'px';
     selector.style.display = 'block';
   };
 
@@ -489,25 +513,20 @@ class WebVisualEditor {
 
   onMouseDown = event => {
     if (this.toolbar.contains(event.target)) { return; }
-    const pos = this.realPositionOf(event);
-    this.mouse.start.viewportX = this.mouse.current.viewportX = pos.clientX;
-    this.mouse.start.viewportY = this.mouse.current.viewportY = pos.clientY;
-    this.mouse.start.pageX = this.mouse.current.pageX = pos.pageX;
-    this.mouse.start.pageY = this.mouse.current.pageY = pos.pageY;
+    this.updateMousePosition(this.mouse.start, event);
+    this.updateMousePosition(this.mouse.current, event);
     // Determine whether to select or edit the element based on the click position
-    const atMovers = this.movers.values().some(el => {
-      const rect = el.getBoundingClientRect();
-      return (
-        rect.left <= this.mouse.current.viewportX && this.mouse.current.viewportX <= rect.right
-        && rect.top <= this.mouse.current.viewportY && this.mouse.current.viewportY <= rect.bottom
-      );
-    });
+    const atMovers = this.movers.values().some(el => this.isPointIn(
+      this.rectOf(el), event.clientX, event.clientY
+    ));
     if (atMovers && !this.keyboard.Control) {
       this.operation = 'moving';
       this.beginStyleEdit();
     } else {
       this.operation = 'selecting';
-      this.selector.style.display = 'block';
+      const position = this.selectorPositionOf(event.clientX, event.clientY);
+      this.mouse.start.selectorX = position.x;
+      this.mouse.start.selectorY = position.y;
       if (!this.keyboard.Control) { this.deselect(); }
     }
     // Process at the start of selection
@@ -519,40 +538,36 @@ class WebVisualEditor {
   };
 
   onPointerMove = event => {
-    const pos = this.realPositionOf(event);
-    const dx = pos.movementX;
-    const dy = pos.movementY;
-    this.mouse.current.viewportX += dx;
-    this.mouse.current.viewportY += dy;
-    this.mouse.current.pageX = pos.pageX;
-    this.mouse.current.pageY = pos.pageY;
+    this.updateMousePosition(this.mouse.current, event);
     if (this.operation !== 'moving') { return; }
+    // Move by the total distance from the start rather than accumulating each movement,
+    // so that rounding errors in zoomed coordinates do not build up
+    let dx = Math.round((this.mouse.current.clientX - this.mouse.start.clientX) / +this.zoom);
+    let dy = Math.round((this.mouse.current.clientY - this.mouse.start.clientY) / +this.zoom);
     if (this.keyboard.Shift) {
-      const absDx = Math.abs(pos.clientX - this.mouse.start.viewportX);
-      const absDy = Math.abs(pos.clientY - this.mouse.start.viewportY);
-      const horizontal = absDx > absDy;
-      this.movers.forEach(el => {
-        const propFixed = horizontal ? el.dataset.wvePropY : el.dataset.wvePropX;
-        el.style[propFixed] = this.moversBeforeEdit.get(el).style[propFixed];
-        if (horizontal) {
-          this.moveElement(el, dx, 0);
-        } else {
-          this.moveElement(el, 0, dy);
-        }
-      });
-    } else {
-      this.movers.forEach(el => this.moveElement(el, dx, dy));
+      if (Math.abs(dx) > Math.abs(dy)) { dy = 0; } else { dx = 0; }
     }
+    this.movers.forEach(el => {
+      const before = this.moversBeforeEdit.get(el);
+      [el.dataset.wvePropX, el.dataset.wvePropY].forEach(prop => {
+        el.style[prop] = before.style[prop];
+      });
+      this.moveElement(el, dx, dy);
+    });
   };
+
+  isMouseMoved() {
+    return this.mouse.start.clientX !== this.mouse.current.clientX
+      || this.mouse.start.clientY !== this.mouse.current.clientY;
+  }
 
   onMouseUp = event => {
     document.removeEventListener('pointermove', this.onPointerMove);
     if (this.operation === 'selecting') {
-      if (this.mouse.start.viewportX !== this.mouse.current.viewportX
-        || this.mouse.start.viewportY !== this.mouse.current.viewportY) {
-        const selectorRect = this.selector.getBoundingClientRect();
+      if (this.isMouseMoved()) {
+        const selectorRect = this.rectOf(this.selector);
         const targets = this.userElements.filter(el => {
-          const rect = el.getBoundingClientRect();
+          const rect = this.rectOf(el);
           return el !== document.body && !(
             selectorRect.right < rect.left ||
             rect.right < selectorRect.left ||
@@ -578,11 +593,8 @@ class WebVisualEditor {
         }
       }
       this.selector.style.display = 'none';
-    } else {
-      if (this.mouse.start.viewportX !== this.mouse.current.viewportX
-        || this.mouse.start.viewportY !== this.mouse.current.viewportY) {
-        this.finishStyleEdit('move');
-      }
+    } else if (this.isMouseMoved()) {
+      this.finishStyleEdit('move');
     }
     this.operation = '';
     this.emitCodeEdits();
@@ -633,11 +645,14 @@ class WebVisualEditor {
     }
     this.beginStyleEdit();
     const movers = Array.from(this.movers);
+    // NOTE Bounding rectangles are in viewport pixels, so convert their distances
+    // into CSS pixels of the zoomed body
+    const zoom = +this.zoom;
     if (alignTo === 'justify') {
       const [elementStart, elementEnd] = movers.reduce(([start, end], curr) => {
-        const rectStart = start.getBoundingClientRect();
-        const rectEnd = end.getBoundingClientRect();
-        const rectCurr = curr.getBoundingClientRect();
+        const rectStart = this.rectOf(start);
+        const rectEnd = this.rectOf(end);
+        const rectCurr = this.rectOf(curr);
         if (direction === 'horizontal') {
           if (rectCurr.left < rectStart.left) { start = curr; }
           if (rectEnd.right < rectCurr.right) { end = curr; }
@@ -651,29 +666,31 @@ class WebVisualEditor {
         el => el !== elementStart && el !== elementEnd
       ).sort((a, b) => {
         const prop = direction === 'horizontal' ? 'left' : 'top';
-        return a.getBoundingClientRect()[prop] - b.getBoundingClientRect()[prop];
+        return this.rectOf(a)[prop] - this.rectOf(b)[prop];
       });
-      const startEdge = elementStart.getBoundingClientRect()[direction === 'horizontal' ? 'right' : 'bottom'];
+      const startEdge = this.rectOf(elementStart)[direction === 'horizontal' ? 'right' : 'bottom'];
       const gap = (
-        elementEnd.getBoundingClientRect()[direction === 'horizontal' ? 'left' : 'top']
-        - elementStart.getBoundingClientRect()[direction === 'horizontal' ? 'right' : 'bottom']
+        this.rectOf(elementEnd)[direction === 'horizontal' ? 'left' : 'top']
+        - this.rectOf(elementStart)[direction === 'horizontal' ? 'right' : 'bottom']
         - targets.reduce((total, el) => {
-          return total + (direction === 'horizontal' ? el.offsetWidth : el.offsetHeight);
+          const rect = this.rectOf(el);
+          return total + (direction === 'horizontal' ? rect.width : rect.height);
         }, 0)
       ) / (targets.length + 1);
       let currentPosition = startEdge + gap;
       targets.forEach(el => {
+        const rect = this.rectOf(el);
         if (direction === 'horizontal') {
-          this.moveElement(el, currentPosition - el.getBoundingClientRect().left, 0);
-          currentPosition += el.offsetWidth + gap;
+          this.moveElement(el, (currentPosition - rect.left) / zoom, 0);
+          currentPosition += rect.width + gap;
         } else {
-          this.moveElement(el, 0, currentPosition - el.getBoundingClientRect().top);
-          currentPosition += el.offsetHeight + gap;
+          this.moveElement(el, 0, (currentPosition - rect.top) / zoom);
+          currentPosition += rect.height + gap;
         }
       });
     } else {
       const anchors = movers.map(el => {
-        const rect = el.getBoundingClientRect();
+        const rect = this.rectOf(el);
         if (alignTo === 'center') {
           if (direction === 'vertical') {
             return (rect.top + rect.bottom) / 2;
@@ -688,8 +705,8 @@ class WebVisualEditor {
         : Math[{ left: 'min', right: 'max', top: 'min', bottom: 'max' }[alignTo]](...anchors)
       );
       movers.forEach((el, index) => {
-        const dx = direction === 'vertical' ? 0 : destination - anchors[index];
-        const dy = direction === 'horizontal' ? 0 : destination - anchors[index];
+        const dx = direction === 'vertical' ? 0 : (destination - anchors[index]) / zoom;
+        const dy = direction === 'horizontal' ? 0 : (destination - anchors[index]) / zoom;
         this.moveElement(el, dx, dy);
       });
     }
