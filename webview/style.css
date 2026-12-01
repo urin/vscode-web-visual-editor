@@ -42,8 +42,6 @@ body {
 
 html {
   margin-left: var(--wve-toolbar-width);
-  width: fit-content;
-  min-width: calc(100% - var(--wve-toolbar-width));
 }
 
 body {
