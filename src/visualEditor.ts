@@ -198,6 +198,9 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
         case 'paste':
           this.pasteToElement(code, event);
           break;
+        case 'duplicate':
+          this.duplicateElements(code, event);
+          break;
       }
     });
     // Update webview
@@ -246,6 +249,34 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
       vscode.workspace.applyEdit(edit);
     }
     return shouldEdit;
+  }
+
+  // Insert a copy of each element, with the given style, right after the element
+  private duplicateElements(code: vscode.TextDocument, event: any) {
+    const text = code.getText();
+    const dom = new JSDOM(text, { includeNodeLocations: true });
+    const cache = this.buildSourceDomCache(dom);
+    const edit = new vscode.WorkspaceEdit();
+    event.data.forEach((duplicate: any) => {
+      const location = this.sourceLocationOf(code, cache, duplicate.codeRange);
+      let copy = text.slice(location.startOffset, location.endOffset);
+      const styleEdit = this.styleAttributeEdit(text, location.startTag!, duplicate.style);
+      if (styleEdit) {
+        copy = copy.slice(0, styleEdit.start - location.startOffset)
+          + styleEdit.text
+          + copy.slice(styleEdit.end - location.startOffset);
+      }
+      const start = code.positionAt(location.startOffset);
+      const linePrefix = code.lineAt(start.line).text.slice(0, start.character);
+      const separator = /^\s*$/.test(linePrefix) ? code.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n' : '';
+      edit.insert(
+        code.uri,
+        code.positionAt(location.endOffset),
+        separator + (separator ? linePrefix : '') + copy,
+        { needsConfirmation: false, label: 'Copy on WebView' }
+      );
+    });
+    vscode.workspace.applyEdit(edit);
   }
 
   private sourceLocationOf(

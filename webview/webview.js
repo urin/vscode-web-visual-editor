@@ -528,7 +528,7 @@ class WebVisualEditor {
     const atMovers = this.movers.values().some(el => this.isPointIn(
       this.rectOf(el), event.clientX, event.clientY
     ));
-    if (atMovers && !this.keyboard.Control) {
+    if (atMovers) {
       this.operation = 'moving';
       this.beginStyleEdit();
     } else {
@@ -536,7 +536,7 @@ class WebVisualEditor {
       const position = this.selectorPositionOf(event.clientX, event.clientY);
       this.mouse.start.selectorX = position.x;
       this.mouse.start.selectorY = position.y;
-      if (!this.keyboard.Control) { this.deselect(); }
+      if (!event.ctrlKey) { this.deselect(); }
     }
     // Process at the start of selection
     if (this.operation === 'selecting') {
@@ -570,6 +570,28 @@ class WebVisualEditor {
       || this.mouse.start.clientY !== this.mouse.current.clientY;
   }
 
+  // Restore the moved elements and ask the extension to insert their copies at the moved position
+  emitDuplicates() {
+    const data = [];
+    this.movers.forEach(el => {
+      const before = this.moversBeforeEdit.get(el);
+      const style = el.getAttribute('style');
+      if (style === before.getAttribute('style')) { return; }
+      data.push({
+        codeRange: { start: +el.dataset.wveCodeStart, end: +el.dataset.wveCodeEnd },
+        style
+      });
+      if (before.hasAttribute('style')) {
+        el.setAttribute('style', before.getAttribute('style'));
+      } else {
+        el.removeAttribute('style');
+      }
+    });
+    if (data.length > 0) {
+      vscode.postMessage({ type: 'duplicate', data });
+    }
+  }
+
   onMouseUp = event => {
     document.removeEventListener('pointermove', this.onPointerMove);
     if (this.operation === 'selecting') {
@@ -589,19 +611,29 @@ class WebVisualEditor {
             selectorRect.bottom <= rect.bottom
           );
         });
-        if (this.keyboard.Control) {
+        if (event.ctrlKey) {
           targets.forEach(el => this.toggleSelection(el));
         } else {
           targets.forEach(el => this.select(el));
         }
       } else if (event.target !== document.body) {
-        if (this.keyboard.Control) {
+        if (event.ctrlKey) {
           this.toggleSelection(this.selectableOf(event.target));
         } else {
           this.select(this.selectableOf(event.target));
         }
       }
       this.selector.style.display = 'none';
+    } else if (event.ctrlKey) {
+      // Dropping with Control copies the elements instead of moving them, as in file managers
+      // NOTE Refer to the event rather than `this.keyboard` since keydown is not received
+      // when Control is pressed before the WebView gets focus
+      if (this.isMouseMoved()) {
+        this.emitDuplicates();
+      } else if (event.target !== document.body) {
+        // Control + click without dragging toggles the selection as usual
+        this.toggleSelection(this.selectableOf(event.target));
+      }
     } else if (this.isMouseMoved()) {
       this.finishStyleEdit('move');
     }
