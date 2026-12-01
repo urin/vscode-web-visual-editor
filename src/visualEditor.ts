@@ -152,6 +152,10 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
       if (this.codes.get(code)?.size === 0) {
         this.codes.delete(code);
         this.sourceDoms.delete(code);
+        this.resources.forEach((codes, key) => {
+          codes.delete(code);
+          if (codes.size === 0) { this.resources.delete(key); }
+        });
       }
     });
     // Message from WebView
