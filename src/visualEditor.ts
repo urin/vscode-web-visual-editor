@@ -10,6 +10,12 @@ interface SourceDomCache {
   byStartOffset: Map<number, Element>;
 }
 
+interface TextEdit {
+  start: number;
+  end: number;
+  text: string;
+}
+
 // Resolve `rootPath` against the workspace folder as a URI so that it also works for
 // remote workspaces (e.g. Remote - SSH), whose files are not on the local file system.
 // Returns undefined when the resolved path is outside the workspace folder.
@@ -214,39 +220,75 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
   }
 
   // Reflect edits on WebView to source code
+  // NOTE Rewrite only the style attribute in the source rather than re-serializing the
+  // element, so that the rest of the markup (e.g. self-closing SVG tags) stays as written.
   private editElements(code: vscode.TextDocument, event: any) {
+    const text = code.getText();
+    const dom = new JSDOM(text, { includeNodeLocations: true });
+    const cache = this.buildSourceDomCache(dom);
     const edit = new vscode.WorkspaceEdit();
     let shouldEdit = false;
     event.data.forEach((codeEdit: any) => {
-      const range = new vscode.Range(
-        code.positionAt(codeEdit.codeRange.start),
-        code.positionAt(codeEdit.codeRange.end)
+      const operation = codeEdit.operations.at(-1);
+      if (!operation) { return; }
+      const location = this.sourceLocationOf(code, cache, codeEdit.codeRange);
+      const styleEdit = this.styleAttributeEdit(text, location.startTag!, operation.style);
+      if (!styleEdit) { return; }
+      shouldEdit = true;
+      edit.replace(
+        code.uri,
+        new vscode.Range(code.positionAt(styleEdit.start), code.positionAt(styleEdit.end)),
+        styleEdit.text,
+        { needsConfirmation: false, label: 'Edit on WebView' }
       );
-      const text = code.getText(range);
-      const fragment = JSDOM.fragment(text).firstElementChild;
-      if (fragment === null) {
-        throw Error(
-          'Failed to create virtual DOM from code fragment of '
-          + `${code.fileName}(${codeEdit.codeRange.start}, ${codeEdit.codeRange.end})\n`
-          + text
-        );
-      }
-      codeEdit.operations.forEach((operation: any) => {
-        shouldEdit = true;
-        if (operation.style === null) {
-          fragment.removeAttribute('style');
-        } else {
-          fragment.setAttribute('style', operation.style);
-        }
-      });
-      edit.replace(code.uri, range, fragment.outerHTML, {
-        needsConfirmation: false, label: 'Edit on WebView'
-      });
     });
     if (shouldEdit) {
       vscode.workspace.applyEdit(edit);
     }
     return shouldEdit;
+  }
+
+  private sourceLocationOf(
+    code: vscode.TextDocument, cache: SourceDomCache, codeRange: { start: number, end: number }
+  ) {
+    const el = cache.byStartOffset.get(+codeRange.start);
+    const location = el && cache.dom.nodeLocation(el) as Token.ElementLocation | null | undefined;
+    if (!location?.startTag || location.endOffset !== +codeRange.end) {
+      throw Error(
+        `Failed to find element in ${code.fileName}(${codeRange.start}, ${codeRange.end})`
+      );
+    }
+    return location;
+  }
+
+  // Text edit that sets the style attribute of a start tag, or removes it if `style` is null.
+  // Returns null if nothing changes.
+  private styleAttributeEdit(
+    text: string, startTag: Token.LocationWithAttributes, style: string | null
+  ): TextEdit | null {
+    const attribute = startTag.attrs?.style;
+    const escaped = style?.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    if (attribute) {
+      if (escaped === undefined) {
+        // Remove the attribute together with the whitespace before it
+        let start = attribute.startOffset;
+        while (start > startTag.startOffset && /\s/.test(text[start - 1])) { start--; }
+        return { start, end: attribute.endOffset, text: '' };
+      }
+      return { start: attribute.startOffset, end: attribute.endOffset, text: `style="${escaped}"` };
+    }
+    if (escaped === undefined) { return null; }
+    // Insert before `>` or `/>`
+    let position = startTag.endOffset - 1;
+    if (text[position - 1] === '/') { position--; }
+    const attributeText = `style="${escaped}"`;
+    return {
+      start: position,
+      end: position,
+      text: /\s/.test(text[position - 1])
+        ? attributeText + (text[position] === '/' ? ' ' : '')
+        : ' ' + attributeText
+    };
   }
 
   private deleteElements(code: vscode.TextDocument, ranges: vscode.Range[]) {
