@@ -1,6 +1,6 @@
 {
   "name": "vscode-web-visual-editor",
-  "version": "0.1.17",
+  "version": "0.2.0",
   "displayName": "Web Visual Editor",
   "description": "Edit HTML files visually.",
   "categories": [
