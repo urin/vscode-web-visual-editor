@@ -1,6 +1,5 @@
 {
   "recommendations": [
-    "dbaeumer.vscode-eslint",
-    "connor4312.esbuild-problem-matchers"
+    "dbaeumer.vscode-eslint"
   ]
 }
