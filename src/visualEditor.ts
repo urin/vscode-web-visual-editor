@@ -393,6 +393,11 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
     const defaultStyle = document.createElement('style');
     defaultStyle.textContent = 'html { background-color: white; }';
     document.head.prepend(defaultStyle);
+    // Declare layer order before any user style so that the editor layer overrides it
+    const layerOrder = document.createElement('style');
+    layerOrder.id = 'wve-layer-order';
+    layerOrder.textContent = '@layer user-style, wve-editor, reset;';
+    document.head.prepend(layerOrder);
     // Incorporate CSS files into layer and lower their priority
     const style = document.createElement('style');
     document.querySelectorAll('link[href][rel=stylesheet]').forEach(el => {

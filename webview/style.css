@@ -1,4 +1,5 @@
-@layer user-style, reset;
+/* NOTE The extension declares the same order before user styles */
+@layer user-style, wve-editor, reset;
 
 :root {
   --wve-toolbar-width: 40px;
@@ -6,13 +7,17 @@
 }
 
 /* Styles that overrides user-style */
-*,
-*::before,
-*::after {
-  user-select: none;
-  outline: none;
-  cursor: default;
-  pointer-events: auto;
+@layer wve-editor {
+
+  *,
+  *::before,
+  *::after {
+    user-select: none;
+    outline: none;
+    cursor: default;
+    /* Make elements with `pointer-events: none` selectable */
+    pointer-events: auto;
+  }
 }
 
 html,

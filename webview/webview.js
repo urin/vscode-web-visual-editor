@@ -707,7 +707,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('_defaultStyles')?.remove();
   // Incorporate styles into the user-layer
   // NOTE Implement here rather than Extension Host due to JSDOM's lack of @layer support
-  document.querySelectorAll('style:not(#wve-user-css-imports)').forEach(el => {
+  document.querySelectorAll('style:not(#wve-user-css-imports, #wve-layer-order)').forEach(el => {
     el.textContent = `\n@layer user-style {\n${el.textContent}\n}`;
   });
   if (wve.config.enableMovingElements) {
