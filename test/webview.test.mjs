@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import { JSDOM } from 'jsdom';
+
+const source = readFileSync(new URL('../webview/webview.js', import.meta.url), 'utf8');
+
+// Load webview.js into a DOM whose layout is given by `rects` ({ id: [x, y, width, height] }),
+// since JSDOM does not lay out elements
+async function setup(bodyHtml, rects) {
+  const dom = new JSDOM(`<!DOCTYPE html><body>${bodyHtml}</body>`, {
+    url: 'https://wve.test/', runScripts: 'outside-only', pretendToBeVisual: true
+  });
+  const { window } = dom;
+  // Wait for DOMContentLoaded to pass so that the initialization of webview.js does not run
+  await new Promise(resolve => window.addEventListener('load', resolve));
+  const messages = [];
+  window.acquireVsCodeApi = () => ({ postMessage: message => messages.push(message) });
+  window.wve = { codeId: 'test', config: { enableMovingElements: true } };
+  rects = { 'wve-selector': [0, 0, 100, 100], ...rects };
+  const rectOf = el => new window.DOMRect(...(rects[el.id] ?? [0, 0, 0, 0]));
+  const isPointIn = (el, x, y) => {
+    const rect = rectOf(el);
+    return rect.left <= x && x <= rect.right && rect.top <= y && y <= rect.bottom;
+  };
+  window.Element.prototype.getBoundingClientRect = function () { return rectOf(this); };
+  // Hit-test user elements, emulating `[wve-selected] * { pointer-events: none; }` of style.css
+  window.document.elementFromPoint = (x, y) => Array.from(
+    window.document.querySelectorAll('body *:not([id^=wve-], [id^=wve-] *)')
+  ).findLast(el => isPointIn(el, x, y) && !el.parentElement.closest('[wve-selected]'))
+    ?? window.document.body;
+  window.Element.prototype.computedStyleMap = function () {
+    return new Map(['left', 'right', 'top', 'bottom'].map(prop => {
+      const value = parseFloat(this.style[prop]);
+      return [prop, Number.isNaN(value) ? { value: 'auto' } : { value, unit: 'px' }];
+    }));
+  };
+  window.eval(`${source}\nwindow.WebVisualEditor = WebVisualEditor;`);
+  const app = new window.WebVisualEditor();
+  app.initSelector();
+  app.initToolbar();
+  window.document.querySelectorAll('[data-movable]').forEach(el => {
+    el.setAttribute('wve-movable', '');
+    el.dataset.wvePropX = 'left';
+    el.dataset.wvePropY = 'top';
+    app.movables.push(el);
+  });
+  const $ = id => window.document.getElementById(id);
+  // Press at `from`, move to `to` by way of `via` and release there
+  const drag = (from, to, { ctrlKey = false, via = [] } = {}) => {
+    const target = window.document.elementFromPoint(...from);
+    app.onMouseDown({ target, clientX: from[0], clientY: from[1], ctrlKey });
+    [...via, to].forEach(([clientX, clientY]) => {
+      app.onPointerMove({ target, clientX, clientY, ctrlKey });
+    });
+    app.onMouseUp({ target, clientX: to[0], clientY: to[1], ctrlKey });
+  };
+  const click = (at, options) => drag(at, at, options);
+  const sent = type => messages.filter(message => message.type === type);
+  const selectedIds = () => [...app.selected].map(el => el.id);
+  return { app, $, drag, click, sent, selectedIds };
+}
+
+const page = `
+  <div id="box" data-movable style="left: 10px; top: 10px">
+    <p id="text">text</p>
+  </div>`;
+const layout = { box: [10, 10, 200, 100], text: [20, 20, 100, 20] };
+
+describe('selection by click', () => {
+  it('selects the movable ancestor of a clicked element', async () => {
+    const { selectedIds, click } = await setup(page, layout);
+    click([30, 30]);
+    assert.deepEqual(selectedIds(), ['box']);
+  });
+  it('keeps the selection when clicking the selected movable element outside its children', async () => {
+    const { selectedIds, click } = await setup(page, layout);
+    click([30, 30]);
+    click([150, 80]);
+    assert.deepEqual(selectedIds(), ['box']);
+  });
+});
+
+describe('moving by drag', () => {
+  it('moves the selected element', async () => {
+    const { $, click, drag, sent } = await setup(page, layout);
+    click([30, 30]);
+    drag([30, 30], [40, 35]);
+    assert.equal($('box').style.left, '20px');
+    assert.equal(sent('edit').length, 1);
+  });
+});
+
+describe('duplicating by drag with Control', () => {
+  it('duplicates the dragged element', async () => {
+    const { $, click, drag, sent } = await setup(page, layout);
+    click([150, 80]);
+    drag([150, 80], [160, 80], { ctrlKey: true });
+    assert.equal($('box').style.left, '10px');
+    assert.equal(sent('duplicate').length, 1);
+  });
+});
