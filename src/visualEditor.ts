@@ -3,30 +3,20 @@ import * as vscode from 'vscode';
 import { JSDOM } from 'jsdom';
 import type { Token } from 'parse5';
 import he from 'he';
-import path from 'path';
+import { isLocalResource, resolveResourcePath, resolveRootPath } from './resourcePath';
+import { styleAttributeEdit } from './styleAttribute';
 
 interface SourceDomCache {
   dom: JSDOM;
   byStartOffset: Map<number, Element>;
 }
 
-interface TextEdit {
-  start: number;
-  end: number;
-  text: string;
-}
-
 // Resolve `rootPath` against the workspace folder as a URI so that it also works for
 // remote workspaces (e.g. Remote - SSH), whose files are not on the local file system.
 // Returns undefined when the resolved path is outside the workspace folder.
 export function resolveRootUri(workspaceUri: vscode.Uri, rootPath: string): vscode.Uri | undefined {
-  const normalized = rootPath.replace(/\\/g, '/').replace(
-    /^\/?([a-zA-Z]):/, (_, drive: string) => `/${drive.toLowerCase()}:`
-  );
-  const resolved = path.posix.resolve(workspaceUri.path, normalized);
-  const relative = path.posix.relative(workspaceUri.path, resolved);
-  if (relative.startsWith('..') || path.posix.isAbsolute(relative)) { return undefined; }
-  return workspaceUri.with({ path: resolved });
+  const resolved = resolveRootPath(workspaceUri.path, rootPath);
+  return resolved === undefined ? undefined : workspaceUri.with({ path: resolved });
 }
 
 export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
@@ -235,7 +225,7 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
       const operation = codeEdit.operations.at(-1);
       if (!operation) { return; }
       const location = this.sourceLocationOf(code, cache, codeEdit.codeRange);
-      const styleEdit = this.styleAttributeEdit(text, location.startTag!, operation.style);
+      const styleEdit = styleAttributeEdit(text, location.startTag!, operation.style);
       if (!styleEdit) { return; }
       shouldEdit = true;
       edit.replace(
@@ -260,7 +250,7 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
     event.data.forEach((duplicate: any) => {
       const location = this.sourceLocationOf(code, cache, duplicate.codeRange);
       let copy = text.slice(location.startOffset, location.endOffset);
-      const styleEdit = this.styleAttributeEdit(text, location.startTag!, duplicate.style);
+      const styleEdit = styleAttributeEdit(text, location.startTag!, duplicate.style);
       if (styleEdit) {
         copy = copy.slice(0, styleEdit.start - location.startOffset)
           + styleEdit.text
@@ -290,36 +280,6 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
       );
     }
     return location;
-  }
-
-  // Text edit that sets the style attribute of a start tag, or removes it if `style` is null.
-  // Returns null if nothing changes.
-  private styleAttributeEdit(
-    text: string, startTag: Token.LocationWithAttributes, style: string | null
-  ): TextEdit | null {
-    const attribute = startTag.attrs?.style;
-    const escaped = style?.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-    if (attribute) {
-      if (escaped === undefined) {
-        // Remove the attribute together with the whitespace before it
-        let start = attribute.startOffset;
-        while (start > startTag.startOffset && /\s/.test(text[start - 1])) { start--; }
-        return { start, end: attribute.endOffset, text: '' };
-      }
-      return { start: attribute.startOffset, end: attribute.endOffset, text: `style="${escaped}"` };
-    }
-    if (escaped === undefined) { return null; }
-    // Insert before `>` or `/>`
-    let position = startTag.endOffset - 1;
-    if (text[position - 1] === '/') { position--; }
-    const attributeText = `style="${escaped}"`;
-    return {
-      start: position,
-      end: position,
-      text: /\s/.test(text[position - 1])
-        ? attributeText + (text[position] === '/' ? ' ' : '')
-        : ' ' + attributeText
-    };
   }
 
   private deleteElements(code: vscode.TextDocument, ranges: vscode.Range[]) {
@@ -441,7 +401,7 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
       const globalScripts = config.get<string[]>('globalScripts') ?? [];
       for (const src of globalScripts) {
         const el = document.createElement('script');
-        if (this.isLocalResource(src)) {
+        if (isLocalResource(src)) {
           const resolved = this.resolveLocalResource(src, curdir, root);
           this.addToResources(code, resolved);
           el.setAttribute('src', webview.asWebviewUri(resolved).toString());
@@ -497,19 +457,15 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
   ) {
     if (el.tagName === 'A') { return; }
     const uri = el.getAttribute(attr);
-    if (uri === null || !this.isLocalResource(uri)) { return; }
+    if (uri === null || !isLocalResource(uri)) { return; }
     const resolved = this.resolveLocalResource(uri, curdir, root);
     this.addToResources(code, resolved);
     el.setAttribute(attr, webview.asWebviewUri(resolved).toString());
   }
 
-  // NOTE Resolve as URIs, not as file system paths, so that the scheme and authority of
-  // remote documents (e.g. `vscode-remote://ssh-remote+host/...`) are preserved.
   private resolveLocalResource(uri: string, curdir: vscode.Uri, root: vscode.Uri) {
-    const base = uri.startsWith('/') ? root : curdir;
-    let relative = uri.replace(/^\/+/, '').replace(/[?#].*$/, '');
-    try { relative = decodeURIComponent(relative); } catch { /* Use as is if malformed */ }
-    return base.with({ path: path.posix.resolve(base.path, relative) });
+    // NOTE Both directories are in the same workspace, i.e. have the same scheme and authority
+    return curdir.with({ path: resolveResourcePath(uri, curdir.path, root.path) });
   }
 
   private resourceBases(config: vscode.WorkspaceConfiguration, code: vscode.TextDocument) {
@@ -787,16 +743,6 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
     } else {
       this.resources.set(key, new Set([code]));
     }
-  }
-
-  private isLocalResource(path: string) {
-    // Treat a path as a local resource if it resolves to the same origin as a dummy
-    // base URL. This excludes absolute URLs (`https://...`), protocol-relative URLs
-    // (`//cdn.example.com/...`), and special schemes (`mailto:`, `data:`, etc., which
-    // resolve to an opaque origin), while including normal relative paths and
-    // root-relative paths (e.g., `/scripts/main.js`).
-    const base = 'https://wve-local-resource.invalid/';
-    return new URL(path, base).origin === new URL(base).origin;
   }
 
   private shortName(el: Element) {
