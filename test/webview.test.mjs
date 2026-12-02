@@ -159,3 +159,21 @@ describe('selection in the editor', () => {
     assert.deepEqual(selectedIds(), ['other']);
   });
 });
+
+describe('align buttons', () => {
+  const cards = [1, 2, 3].map(n => `<div id="card${n}" data-movable style="left: 0px; top: 0px"></div>`).join('');
+  const cardLayout = { card1: [0, 0, 20, 20], card2: [50, 0, 20, 20], card3: [100, 0, 20, 20] };
+  const enabled = $ => ['align-horizontal-left', 'align-horizontal-justify']
+    .filter(id => !$(id).matches(':disabled'));
+  it('enables the buttons to justify elements only with three elements or more', async () => {
+    const { $, click } = await setup(cards, cardLayout);
+    click([10, 10]);
+    assert.deepEqual(enabled($), []);
+    click([60, 10], { ctrlKey: true });
+    assert.deepEqual(enabled($), ['align-horizontal-left']);
+    click([110, 10], { ctrlKey: true });
+    assert.deepEqual(enabled($), ['align-horizontal-left', 'align-horizontal-justify']);
+    click([110, 10], { ctrlKey: true });
+    assert.deepEqual(enabled($), ['align-horizontal-left']);
+  });
+});

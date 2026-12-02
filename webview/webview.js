@@ -308,7 +308,7 @@ class WebVisualEditor {
       if (element.hasAttribute('wve-movable')) {
         this.movers.add(element);
       }
-      if (this.movers.size > 1) { this.toolbarGroupAlign.removeAttribute('disabled'); }
+      this.updateAlignButtons();
     }
     if (!this.eventFromEditor) { this.emitSelectionChange(); }
   }
@@ -328,7 +328,7 @@ class WebVisualEditor {
     element.removeAttribute('wve-selected');
     if (wve.config.enableMovingElements) {
       this.movers.delete(element);
-      if (this.movers.size < 2) { this.toolbarGroupAlign.setAttribute('disabled', ''); }
+      this.updateAlignButtons();
     }
     if (!this.eventFromEditor) { this.emitSelectionChange(); }
   }
@@ -347,6 +347,13 @@ class WebVisualEditor {
     this.deselect();
     selecting.forEach(el => this.select(el));
     this.eventFromEditor = false;
+  }
+  // Enable the align buttons that work for the number of the selected movable elements
+  updateAlignButtons() {
+    this.toolbarGroupAlign.disabled = this.movers.size < 2;
+    this.toolbarGroupAlign.querySelectorAll('[id$=-justify]').forEach(button => {
+      button.disabled = this.movers.size < 3;
+    });
   }
   // Deselect if the element is selected, otherwise select it
   toggleSelection(el) {
@@ -442,7 +449,7 @@ class WebVisualEditor {
     });
     if (wve.config.enableMovingElements) {
       this.movables = this.movables.filter(el => !staleSet.has(el));
-      if (this.movers.size < 2) { this.toolbarGroupAlign.setAttribute('disabled', ''); }
+      this.updateAlignButtons();
     }
     const wrapper = document.createElement('div');
     wrapper.innerHTML = html;
