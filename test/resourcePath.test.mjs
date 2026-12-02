@@ -24,6 +24,10 @@ describe('isLocalResource', () => {
     assert.equal(isLocalResource('//cdn.example.com/a.js'), false);
     assert.equal(isLocalResource('data:image/png;base64,AAAA'), false);
   });
+  it('does not treat a reference to the same document as a resource', () => {
+    assert.equal(isLocalResource('#icon'), false);
+    assert.equal(isLocalResource(' #icon'), false);
+  });
 });
 
 describe('resolveResourcePath', () => {
@@ -34,5 +38,8 @@ describe('resolveResourcePath', () => {
   });
   it('resolves a root-relative path against the root', () => {
     assert.equal(resolveResourcePath('/css/main.css', curdir, root), '/f:/work/css/main.css');
+  });
+  it('treats backslashes as separators as browsers do', () => {
+    assert.equal(resolveResourcePath('img\\sub\\a.png', curdir, root), '/f:/work/pages/img/sub/a.png');
   });
 });

@@ -19,15 +19,19 @@ export function resolveRootPath(workspacePath: string, rootPath: string): string
 // base URL. This excludes absolute URLs (`https://...`), protocol-relative URLs
 // (`//cdn.example.com/...`), and special schemes (`mailto:`, `data:`, etc., which
 // resolve to an opaque origin), while including normal relative paths and
-// root-relative paths (e.g., `/scripts/main.js`).
+// root-relative paths (e.g., `/scripts/main.js`). A fragment-only reference (`#icon`)
+// refers to the document itself.
 export function isLocalResource(uri: string): boolean {
+  if (uri.trim().startsWith('#')) { return false; }
   const base = 'https://wve-local-resource.invalid/';
   return new URL(uri, base).origin === new URL(base).origin;
 }
 
 // Resolve a local resource reference against the directory of the document, or against
-// the root directory if it is root-relative
+// the root directory if it is root-relative.
+// NOTE Treat backslashes as slashes as browsers do for http(s) URLs.
 export function resolveResourcePath(uri: string, curdirPath: string, rootPath: string): string {
+  uri = uri.replace(/\\/g, '/');
   const base = uri.startsWith('/') ? rootPath : curdirPath;
   let relative = uri.replace(/^\/+/, '').replace(/[?#].*$/, '');
   try { relative = decodeURIComponent(relative); } catch { /* Use as is if malformed */ }
