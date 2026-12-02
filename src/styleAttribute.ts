@@ -24,8 +24,12 @@ export function styleAttributeEdit(
   }
   if (escaped === undefined) { return null; }
   // Insert before `>` or `/>`
+  // NOTE A slash can be the end of an unquoted attribute value (e.g. `<img src=foo/>`)
   let position = startTag.endOffset - 1;
-  if (text[position - 1] === '/') { position--; }
+  const attributesEnd = Math.max(
+    startTag.startOffset, ...Object.values(startTag.attrs ?? {}).map(attr => attr.endOffset)
+  );
+  if (text[position - 1] === '/' && position - 1 >= attributesEnd) { position--; }
   const attributeText = `style="${escaped}"`;
   return {
     start: position,

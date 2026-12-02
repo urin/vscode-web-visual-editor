@@ -36,4 +36,7 @@ describe('styleAttributeEdit', () => {
       '<div style="font-family: &quot;A&amp;B&quot;;">x</div>'
     );
   });
+  it('keeps an unquoted attribute value that ends with a slash', () => {
+    assert.equal(setStyle('<img src=foo/>', 'left: 1px;'), '<img src=foo/ style="left: 1px;">');
+  });
 });
