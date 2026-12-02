@@ -36,6 +36,9 @@ class WebVisualEditor {
   movables = [];
   selected = new Set();
   movers = new Set();
+  // Distance in pixels the mouse moves within while clicking
+  dragThreshold = 3;
+  dragged = false;
   moversBeforeEdit = null;
   htmlParser = null;
 
@@ -524,6 +527,7 @@ class WebVisualEditor {
     if (this.toolbar.contains(event.target)) { return; }
     this.updateMousePosition(this.mouse.start, event);
     this.updateMousePosition(this.mouse.current, event);
+    this.dragged = false;
     // Determine whether to select or edit the element based on the click position
     const atMovers = this.movers.values().some(el => this.isPointIn(
       this.rectOf(el), event.clientX, event.clientY
@@ -548,6 +552,8 @@ class WebVisualEditor {
 
   onPointerMove = event => {
     this.updateMousePosition(this.mouse.current, event);
+    // NOTE Keep being a drag even if the mouse comes back near the start
+    this.dragged ||= this.isBeyondDragThreshold();
     if (this.operation !== 'moving') { return; }
     // Move by the total distance from the start rather than accumulating each movement,
     // so that rounding errors in zoomed coordinates do not build up
@@ -569,24 +575,38 @@ class WebVisualEditor {
     return this.mouse.start.clientX !== this.mouse.current.clientX
       || this.mouse.start.clientY !== this.mouse.current.clientY;
   }
+  // Whether the mouse has moved far enough from the start to be a drag rather than a click
+  isBeyondDragThreshold() {
+    return Math.max(
+      Math.abs(this.mouse.current.clientX - this.mouse.start.clientX),
+      Math.abs(this.mouse.current.clientY - this.mouse.start.clientY)
+    ) > this.dragThreshold;
+  }
 
-  // Restore the moved elements and ask the extension to insert their copies at the moved position
-  emitDuplicates() {
-    const data = [];
+  // Restore the style of the moved elements
+  restoreMovers() {
     this.movers.forEach(el => {
       const before = this.moversBeforeEdit.get(el);
-      const style = el.getAttribute('style');
-      if (style === before.getAttribute('style')) { return; }
-      data.push({
-        codeRange: { start: +el.dataset.wveCodeStart, end: +el.dataset.wveCodeEnd },
-        style
-      });
       if (before.hasAttribute('style')) {
         el.setAttribute('style', before.getAttribute('style'));
       } else {
         el.removeAttribute('style');
       }
     });
+  }
+
+  // Restore the moved elements and ask the extension to insert their copies at the moved position
+  emitDuplicates() {
+    const data = [];
+    this.movers.forEach(el => {
+      const style = el.getAttribute('style');
+      if (style === this.moversBeforeEdit.get(el).getAttribute('style')) { return; }
+      data.push({
+        codeRange: { start: +el.dataset.wveCodeStart, end: +el.dataset.wveCodeEnd },
+        style
+      });
+    });
+    this.restoreMovers();
     if (data.length > 0) {
       vscode.postMessage({ type: 'duplicate', data });
     }
@@ -624,17 +644,21 @@ class WebVisualEditor {
         }
       }
       this.selector.style.display = 'none';
+    } else if (!this.dragged) {
+      // Clicking on the selected elements
+      this.restoreMovers();
+      if (event.ctrlKey && event.target !== document.body) {
+        this.toggleSelection(this.selectableOf(event.target));
+      }
+    } else if (!this.isBeyondDragThreshold()) {
+      // Dropping back near the start cancels the drag
+      this.restoreMovers();
     } else if (event.ctrlKey) {
       // Dropping with Control copies the elements instead of moving them, as in file managers
       // NOTE Refer to the event rather than `this.keyboard` since keydown is not received
       // when Control is pressed before the WebView gets focus
-      if (this.isMouseMoved()) {
-        this.emitDuplicates();
-      } else if (event.target !== document.body) {
-        // Control + click without dragging toggles the selection as usual
-        this.toggleSelection(this.selectableOf(event.target));
-      }
-    } else if (this.isMouseMoved()) {
+      this.emitDuplicates();
+    } else {
       this.finishStyleEdit('move');
     }
     this.operation = '';

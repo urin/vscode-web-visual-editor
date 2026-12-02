@@ -89,6 +89,21 @@ describe('moving by drag', () => {
     assert.equal($('box').style.left, '20px');
     assert.equal(sent('edit').length, 1);
   });
+  it('ignores a slight movement while clicking', async () => {
+    const { $, click, drag, sent } = await setup(page, layout);
+    click([150, 80]);
+    drag([150, 80], [152, 81]);
+    assert.equal($('box').style.left, '10px');
+    assert.equal(sent('edit').length, 0);
+  });
+  it('cancels a drag dropped back near the start', async () => {
+    const { $, selectedIds, click, drag, sent } = await setup(page, layout);
+    click([30, 30]);
+    drag([30, 30], [32, 30], { via: [[130, 30]] });
+    assert.deepEqual(selectedIds(), ['box']);
+    assert.equal($('box').style.left, '10px');
+    assert.equal(sent('edit').length, 0);
+  });
 });
 
 describe('duplicating by drag with Control', () => {
@@ -98,5 +113,21 @@ describe('duplicating by drag with Control', () => {
     drag([150, 80], [160, 80], { ctrlKey: true });
     assert.equal($('box').style.left, '10px');
     assert.equal(sent('duplicate').length, 1);
+  });
+  it('toggles the selection instead of duplicating on a slight movement', async () => {
+    const { app, $, click, drag, sent } = await setup(page, layout);
+    click([150, 80]);
+    drag([150, 80], [151, 82], { ctrlKey: true });
+    assert.equal($('box').style.left, '10px');
+    assert.equal(sent('duplicate').length, 0);
+    assert.equal(app.selected.size, 0);
+  });
+  it('cancels a drag dropped back near the start', async () => {
+    const { $, selectedIds, click, drag, sent } = await setup(page, layout);
+    click([150, 80]);
+    drag([150, 80], [152, 80], { ctrlKey: true, via: [[250, 80]] });
+    assert.deepEqual(selectedIds(), ['box']);
+    assert.equal($('box').style.left, '10px');
+    assert.equal(sent('duplicate').length, 0);
   });
 });
