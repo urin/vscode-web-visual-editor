@@ -69,7 +69,7 @@ An element is draggable when all of the following are true:
 - `left`/`right` are not both set simultaneously (same for `top`/`bottom`)
 - Any explicitly set position value uses **`px`** units — other units (`%`, `em`, `rem`, etc.) make the element non-movable
 
-Clicking a non-movable element inside a movable one (e.g. a shape in a positioned `<svg>`) selects the nearest movable ancestor.
+Clicking a non-movable element inside a movable one (e.g. a shape in a positioned `<svg>`) selects the nearest movable ancestor. Clicking it again selects the element inside it.
 Holding `Ctrl` when dropping dragged elements inserts their copies at the dropped position, right after the originals in the source, instead of moving them.
 
 ### ✂️ Copy / Cut / Paste

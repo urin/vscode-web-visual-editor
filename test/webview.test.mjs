@@ -73,11 +73,26 @@ describe('selection by click', () => {
     click([30, 30]);
     assert.deepEqual(selectedIds(), ['box']);
   });
+  it('selects the clicked element inside the selected movable one by clicking it again', async () => {
+    const { selectedIds, click } = await setup(page, layout);
+    click([30, 30]);
+    click([30, 30]);
+    assert.deepEqual(selectedIds(), ['text']);
+  });
   it('keeps the selection when clicking the selected movable element outside its children', async () => {
     const { selectedIds, click } = await setup(page, layout);
     click([30, 30]);
     click([150, 80]);
     assert.deepEqual(selectedIds(), ['box']);
+  });
+  it('does not select an element over the selected movable one by clicking it', async () => {
+    const { app, $, selectedIds, click } = await setup(
+      `${page}<div id="cover"></div>`, { ...layout, cover: [140, 70, 50, 30] }
+    );
+    click([30, 30]);
+    click([150, 80]);
+    assert.deepEqual(selectedIds(), ['box']);
+    assert.equal($('cover').hasAttribute('wve-selected'), false);
   });
 });
 

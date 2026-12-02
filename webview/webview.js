@@ -201,12 +201,23 @@ class WebVisualEditor {
   }
   // Nearest movable element of the clicked one, so that clicking a part of a movable
   // element (e.g. a shape in a positioned SVG) selects the whole of it
-  selectableOf(el) {
+  selectableOf(el, container = document.body) {
     if (!wve.config.enableMovingElements) { return el; }
-    for (let current = el; current && current !== document.body; current = current.parentElement) {
+    for (let current = el; current && current !== container; current = current.parentElement) {
       if (current.hasAttribute('wve-movable')) { return current; }
     }
     return el;
+  }
+  // Element to select by clicking a part of the selected element at the position, which is
+  // inside it, or null if there is no such element
+  // NOTE Descendants of selected elements do not receive pointer events (see style.css)
+  selectableInside(selected, clientX, clientY) {
+    if (!this.selected.has(selected)) { return null; }
+    selected.removeAttribute('wve-selected');
+    const hit = document.elementFromPoint(clientX, clientY);
+    selected.setAttribute('wve-selected', '');
+    if (!hit || hit === selected || !selected.contains(hit)) { return null; }
+    return this.selectableOf(hit, selected);
   }
 
   saveState() {
@@ -647,8 +658,17 @@ class WebVisualEditor {
     } else if (!this.dragged) {
       // Clicking on the selected elements
       this.restoreMovers();
-      if (event.ctrlKey && event.target !== document.body) {
-        this.toggleSelection(this.selectableOf(event.target));
+      if (event.ctrlKey) {
+        if (event.target !== document.body) {
+          this.toggleSelection(this.selectableOf(event.target));
+        }
+      } else {
+        // Clicking again selects the element inside the clicked one
+        const inside = this.selectableInside(event.target, event.clientX, event.clientY);
+        if (inside) {
+          this.deselect();
+          this.select(inside);
+        }
       }
     } else if (!this.isBeyondDragThreshold()) {
       // Dropping back near the start cancels the drag
