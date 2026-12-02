@@ -22,13 +22,6 @@
 
 html,
 body {
-  /*
-   * Be at least as wide as the viewport so that the shadow does not appear in the middle of it.
-   * NOTE Use min-width rather than width so that wider content scrolls the viewport, not the body.
-   */
-  min-width: -webkit-fill-available;
-  min-width: stretch;
-  max-width: none;
   overflow: auto;
   inset: auto;
   opacity: initial;
@@ -42,6 +35,13 @@ body {
 
 html {
   margin-left: var(--wve-toolbar-width);
+  /*
+   * Be at least as wide as the viewport so that the shadow does not appear in the middle of it.
+   * NOTE Use min-width rather than width so that wider content scrolls the viewport, not html.
+   * Leave body as specified by the user so that the layout is the same as in browsers.
+   */
+  min-width: -webkit-fill-available;
+  min-width: stretch;
 }
 
 body {
