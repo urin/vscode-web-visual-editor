@@ -314,11 +314,11 @@ class WebVisualEditor {
   }
   // Deselect element
   deselect(element = null) {
-    if (!this.eventFromEditor && !element) {
+    if (!element) {
       this.selected.values().forEach(el => { this.deselect(el); });
       return;
     }
-    if (!this.selected.has(element) || this.eventFromEditor) { return; }
+    if (!this.selected.has(element)) { return; }
     if (this.codeEdits.some(edit => (
       edit.element !== element && (edit.element.contains(element) || element.contains(edit.element))
     ))) {
@@ -330,7 +330,23 @@ class WebVisualEditor {
       this.movers.delete(element);
       if (this.movers.size < 2) { this.toolbarGroupAlign.setAttribute('disabled', ''); }
     }
-    this.emitSelectionChange();
+    if (!this.eventFromEditor) { this.emitSelectionChange(); }
+  }
+  // Select the elements at the positions selected in the editor
+  selectByEditor(positions) {
+    const selecting = positions.reduce((collected, position) => {
+      const found = this.userElements.findLast(element => {
+        const [start, end] = [+element.dataset.wveCodeStart, +element.dataset.wveCodeEnd];
+        return start <= position.start && position.end <= end;
+      });
+      if (found) { collected.push(found); }
+      return collected;
+    }, []);
+    if (selecting.length === 0) { return; }
+    this.eventFromEditor = true;
+    this.deselect();
+    selecting.forEach(el => this.select(el));
+    this.eventFromEditor = false;
   }
   // Deselect if the element is selected, otherwise select it
   toggleSelection(el) {
@@ -848,19 +864,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         break;
       case 'select':
         if (!app.linkCode) { return; }
-        const selecting = data.reduce((collected, position) => {
-          const found = app.userElements.findLast(element => {
-            const [start, end] = [+element.dataset.wveCodeStart, +element.dataset.wveCodeEnd];
-            return start <= position.start && position.end <= end;
-          });
-          if (found) { collected.push(found); }
-          return collected;
-        }, []);
-        if (selecting.length === 0) { return; }
-        app.eventFromEditor = true;
-        app.deselect();
-        selecting.forEach(el => app.select(el));
-        app.eventFromEditor = false;
+        app.selectByEditor(data);
         break;
     }
   });

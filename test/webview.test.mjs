@@ -146,3 +146,16 @@ describe('duplicating by drag with Control', () => {
     assert.equal(sent('duplicate').length, 0);
   });
 });
+
+describe('selection in the editor', () => {
+  it('replaces the selection in the WebView', async () => {
+    const { app, $, selectedIds, click } = await setup(
+      `${page}<p id="other">other</p>`, { ...layout, other: [10, 200, 100, 20] }
+    );
+    $('other').dataset.wveCodeStart = '100';
+    $('other').dataset.wveCodeEnd = '120';
+    click([30, 30]);
+    app.selectByEditor([{ start: 105, end: 105 }]);
+    assert.deepEqual(selectedIds(), ['other']);
+  });
+});
