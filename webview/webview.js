@@ -45,6 +45,8 @@ class WebVisualEditor {
   dragged = false;
   moversBeforeEdit = null;
   htmlParser = null;
+  wheelDelta = 0;
+  lastWheelTime = 0;
 
   constructor() {
     const state = JSON.parse(sessionStorage.getItem(wve.codeId) ?? '{}');
@@ -236,7 +238,9 @@ class WebVisualEditor {
   updateZoom(sign) {
     const steps = ['0.5', '0.67', '0.8', '0.9', '1', '1.1', '1.25', '1.5', '2'];
     if (sign) {
-      this.zoom = steps[steps.indexOf(this.zoom) + sign];
+      const next = steps[steps.indexOf(this.zoom) + sign];
+      if (next === undefined) { return; }
+      this.zoom = next;
       this.saveState();
     }
     document.documentElement.style.setProperty('--wve-zoom', this.zoom);
@@ -245,14 +249,8 @@ class WebVisualEditor {
     );
     const stepIndex = steps.indexOf(this.zoom);
     if (stepIndex < 0) { return; }
-    if (stepIndex === 0) {
-      this.toolbarZoomOut.setAttribute('disabled', '');
-    } else if (stepIndex === steps.length - 1) {
-      this.toolbarZoomIn.setAttribute('disabled', '');
-    } else {
-      this.toolbarZoomIn.removeAttribute('disabled');
-      this.toolbarZoomOut.removeAttribute('disabled');
-    }
+    this.toolbarZoomOut.disabled = stepIndex === 0;
+    this.toolbarZoomIn.disabled = stepIndex === steps.length - 1;
   }
 
   updateLinkCode() {
@@ -510,6 +508,11 @@ class WebVisualEditor {
   onKeyDown = event => {
     const kbd = this.keyboard;
     const prev = { ...kbd };
+    if (event.ctrlKey && ['+', '=', '-'].includes(event.key)) {
+      this.updateZoom(event.key === '-' ? -1 : 1);
+      event.preventDefault();
+      return;
+    }
     switch (event.key) {
       case 'Escape':
         this.deselect();
@@ -727,6 +730,19 @@ class WebVisualEditor {
     this.emitCodeEdits();
   };
 
+  onWheel = event => {
+    if (!event.ctrlKey) { return; }
+    event.preventDefault();
+    if (event.timeStamp - this.lastWheelTime > 100 || Math.sign(event.deltaY) !== Math.sign(this.wheelDelta)) {
+      this.wheelDelta = 0;
+    }
+    this.lastWheelTime = event.timeStamp;
+    this.wheelDelta += event.deltaY;
+    if (Math.abs(event.deltaY) < 100 && Math.abs(this.wheelDelta) < 50) { return; }
+    this.updateZoom(this.wheelDelta < 0 ? 1 : -1);
+    this.wheelDelta = 0;
+  };
+
   onCopyAndCut = event => {
     vscode.postMessage({
       type: event.type,
@@ -864,6 +880,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.addEventListener('mousedown', app.onMouseDown);
   document.addEventListener('keydown', app.onKeyDown);
   document.addEventListener('keyup', app.onKeyUp);
+  document.addEventListener('wheel', app.onWheel, { passive: false });
   document.addEventListener('copy', app.onCopyAndCut);
   document.addEventListener('cut', app.onCopyAndCut);
   document.addEventListener('paste', app.onPaste);
