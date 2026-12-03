@@ -21,7 +21,7 @@ Edit HTML files visually in real-time.
 ### ⚙️ Settings (`settings.json`)
 
 #### `webVisualEditor.enableMovingElements`
-Enable drag-to-move and keyboard nudge for positioned elements. Default: `false`.
+Enable drag-to-move and keyboard nudge for positioned elements. Default: `true`.
 
 > [!TIP]
 > When `enableMovingElements` is enabled, moving an element rewrites its tag using VSCode's HTML formatting. To avoid inconsistent indentation, **format the entire document before starting visual editing** (`Shift+Alt+F`).
@@ -33,7 +33,7 @@ Whether to format the range pasted in the preview: `editor` follows `editor.form
 > Some formatters (e.g. Biome for HTML) do not support range formatting and show an error. Set `never` to paste without formatting.
 
 #### `webVisualEditor.allowScript`
-Allow `<script>` tags and `on*` event attributes to run inside the WebView. Default: `false`.
+Allow `<script>` tags and `on*` event attributes to run inside the WebView. Default: `true`.
 
 #### `webVisualEditor.rootPath`
 Root directory for resolving root-relative paths (e.g. `/styles/main.css`). Specified as a path relative to the workspace root. Must be inside the workspace. Defaults to the workspace root.
