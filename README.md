@@ -26,6 +26,12 @@ Enable drag-to-move and keyboard nudge for positioned elements. Default: `false`
 > [!TIP]
 > When `enableMovingElements` is enabled, moving an element rewrites its tag using VSCode's HTML formatting. To avoid inconsistent indentation, **format the entire document before starting visual editing** (`Shift+Alt+F`).
 
+#### `webVisualEditor.formatOnPaste`
+Whether to format the range pasted in the preview: `editor` follows `editor.formatOnPaste`, `always` always formats, and `never` never formats. Default: `editor`.
+
+> [!NOTE]
+> Some formatters (e.g. Biome for HTML) do not support range formatting and show an error. Set `never` to paste without formatting.
+
 #### `webVisualEditor.allowScript`
 Allow `<script>` tags and `on*` event attributes to run inside the WebView. Default: `false`.
 
@@ -75,7 +81,7 @@ Holding `Ctrl` when dropping dragged elements inserts their copies at the droppe
 ### ✂️ Copy / Cut / Paste
 
 - **Copy / Cut**: copies the source text of the selected elements to the clipboard — the same range that is highlighted in the source editor. Cut also removes the elements from the source.
-- **Paste**: inserts clipboard content just before the closing tag of the last selected element (or `<body>` if nothing is selected). If the clipboard contains valid HTML it is inserted as-is; plain text is HTML-escaped first. The inserted range is then reformatted by VSCode's HTML formatter.
+- **Paste**: inserts clipboard content just before the closing tag of the last selected element (or `<body>` if nothing is selected). If the clipboard contains valid HTML it is inserted as-is; plain text is HTML-escaped first. The inserted range is then reformatted by the HTML formatter, depending on `formatOnPaste`.
 
 ## 🔀 Alternatives
 This extension is similar to [microsoft/vscode\-livepreview](https://github.com/microsoft/vscode-livepreview) and it differs in the following points:

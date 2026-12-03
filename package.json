@@ -160,6 +160,21 @@
           "default": true,
           "description": "Enable moving position of elements in preview."
         },
+        "webVisualEditor.formatOnPaste": {
+          "type": "string",
+          "enum": [
+            "editor",
+            "always",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Follow `editor.formatOnPaste`.",
+            "Always format the pasted range.",
+            "Never format the pasted range."
+          ],
+          "default": "editor",
+          "markdownDescription": "Whether to format the range pasted in preview. Some formatters (e.g. Biome for HTML) do not support range formatting and show an error."
+        },
         "webVisualEditor.rootPath": {
           "type": "string",
           "default": "",

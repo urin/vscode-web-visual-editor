@@ -314,8 +314,14 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
       edit.insert(code.uri, destPos, text, { needsConfirmation: false, label: 'Paste on WebView' });
       await vscode.workspace.applyEdit(edit);
     }
-    {
-      const formatEdits = await vscode.commands.executeCommand<vscode.TextEdit[]>(
+    // Format the pasted range only when the user enables it.
+    // Some formatters (e.g. Biome for HTML) fail on range formatting and show an error.
+    const formatOnPaste = vscode.workspace.getConfiguration('webVisualEditor', code).get<string>('formatOnPaste');
+    if (
+      formatOnPaste === 'always' ||
+      (formatOnPaste !== 'never' && vscode.workspace.getConfiguration('editor', code).get<boolean>('formatOnPaste'))
+    ) {
+      const formatEdits = await vscode.commands.executeCommand<vscode.TextEdit[] | undefined>(
         'vscode.executeFormatRangeProvider',
         code.uri,
         new vscode.Range(code.positionAt(start), code.positionAt(end + text.length)),
@@ -325,7 +331,7 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
         }
       );
       const edit = new vscode.WorkspaceEdit();
-      for (const f of formatEdits) {
+      for (const f of formatEdits ?? []) {
         edit.replace(code.uri, f.range, f.newText, { needsConfirmation: false, label: 'Paste on WebView' });
       }
       await vscode.workspace.applyEdit(edit);
