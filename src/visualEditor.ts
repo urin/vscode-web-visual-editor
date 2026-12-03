@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { JSDOM } from 'jsdom';
 import type { Token } from 'parse5';
 import he from 'he';
+import { codeRangeChanges } from './codeRanges';
 import { isLocalResource, resolveResourcePath, resolveRootPath } from './resourcePath';
 import { styleAttributeEdit } from './styleAttribute';
 
@@ -69,7 +70,12 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
       const dom = new JSDOM(code.getText(), { includeNodeLocations: true });
       panels.forEach(panel => {
         if (this.editedBy.delete(panel)) {
-          this.postCodeRanges(code, panel);
+          const changes = previousCache && codeRangeChanges(previousCache.dom, dom);
+          if (changes) {
+            panel.webview.postMessage({ type: 'codeRanges', data: changes });
+          } else {
+            this.updateWebview(panel.webview, code);
+          }
           return;
         }
         if (
@@ -107,20 +113,6 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
           data: positions
         });
       });
-    });
-  }
-
-  private postCodeRanges(code: vscode.TextDocument, panel: vscode.WebviewPanel) {
-    const dom = new JSDOM(code.getText(), { includeNodeLocations: true });
-    panel.webview.postMessage({
-      type: 'codeRanges',
-      data: Array.from(dom.window.document.querySelectorAll('body *, body')).map(element => {
-        const range = dom.nodeLocation(element);
-        return {
-          element: this.shortName(element),
-          start: range?.startOffset, end: range?.endOffset
-        };
-      })
     });
   }
 
@@ -749,12 +741,5 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
     } else {
       this.resources.set(key, new Set([code]));
     }
-  }
-
-  private shortName(el: Element) {
-    return (
-      el.tagName.toLowerCase() + (el.id ? '#' + el.id : '')
-      + Array.from(el.classList).map(c => `.${c}`).join('')
-    );
   }
 }

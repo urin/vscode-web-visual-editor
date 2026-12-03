@@ -1,3 +1,7 @@
+// Whether the element is in the source, which the extension gives a code range to.
+// Scripts of the page may insert elements that are not in the source.
+const isSourceElement = el => el.hasAttribute('data-wve-code-start');
+
 class WebVisualEditor {
   codeEdits = [];
   eventFromEditor = false;
@@ -31,7 +35,7 @@ class WebVisualEditor {
   toolbar = null;
   zoom = null;
   linkCode = null;
-  userElements = Array.from(document.querySelectorAll('body *, body'));
+  userElements = Array.from(document.querySelectorAll('body *, body')).filter(isSourceElement);
   selector = null;
   movables = [];
   selected = new Set();
@@ -202,6 +206,7 @@ class WebVisualEditor {
   // Nearest movable element of the clicked one, so that clicking a part of a movable
   // element (e.g. a shape in a positioned SVG) selects the whole of it
   selectableOf(el, container = document.body) {
+    el = el.closest('[data-wve-code-start]') ?? el;
     if (!wve.config.enableMovingElements) { return el; }
     for (let current = el; current && current !== container; current = current.parentElement) {
       if (current.hasAttribute('wve-movable')) { return current; }
@@ -433,6 +438,20 @@ class WebVisualEditor {
     });
     this.shiftCodePositions(editStart, offsetDelta);
   }
+  // Update the code ranges of elements after an edit. Each change has the range of an element
+  // before the edit (`from`) and the one after it (`start` and `end`).
+  applyCodeRanges(changes) {
+    // Find all elements first, since a new range may equal the old range of another element
+    const targets = changes.map(({ from }) => document.querySelectorAll(
+      `[data-wve-code-start="${from.start}"][data-wve-code-end="${from.end}"]`
+    ));
+    changes.forEach(({ start, end }, i) => {
+      targets[i].forEach(el => {
+        el.dataset.wveCodeStart = start;
+        el.dataset.wveCodeEnd = end;
+      });
+    });
+  }
   // Replace the element at targetStart with new HTML from a single-element source edit
   applyElementPatch({ targetStart, html, editStart, offsetDelta }) {
     const target = document.querySelector(`[data-wve-code-start="${targetStart}"]`);
@@ -455,8 +474,8 @@ class WebVisualEditor {
     wrapper.innerHTML = html;
     const replacement = wrapper.firstElementChild;
     target.replaceWith(replacement);
-    const newElements = [replacement, ...replacement.querySelectorAll('*')];
-    this.userElements.splice(startIndex, stale.length, ...newElements);
+    const newElements = [replacement, ...replacement.querySelectorAll('*')].filter(isSourceElement);
+    this.userElements.splice(startIndex, stale.filter(isSourceElement).length, ...newElements);
     this.shiftCodePositions(editStart, offsetDelta, new Set(newElements));
     if (wve.config.enableMovingElements) {
       newElements.forEach(el => this.registerMovableIfApplicable(el));
@@ -857,14 +876,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         app.updateLinkCode();
         break;
       case 'codeRanges':
-        app.userElements.forEach((element, index) => {
-          const { start, end } = data[index];
-          if (!start || !end) {
-            return;
-          }
-          element.setAttribute('data-wve-code-start', start);
-          element.setAttribute('data-wve-code-end', end);
-        });
+        app.applyCodeRanges(data);
         break;
       case 'patch':
         app.applyPatch(data);

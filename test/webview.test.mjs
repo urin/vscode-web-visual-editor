@@ -14,6 +14,12 @@ async function setup(bodyHtml, rects) {
   const { window } = dom;
   // Wait for DOMContentLoaded to pass so that the initialization of webview.js does not run
   await new Promise(resolve => window.addEventListener('load', resolve));
+  // Give code ranges to the elements in the source as the extension does, except for those
+  // marked with `data-script`, which stand for elements inserted by scripts of the page
+  window.document.querySelectorAll('body, body *:not([data-script], [data-script] *)').forEach((el, i) => {
+    el.dataset.wveCodeStart = 100000 + i * 10;
+    el.dataset.wveCodeEnd = 100000 + i * 10 + 5;
+  });
   const messages = [];
   window.acquireVsCodeApi = () => ({ postMessage: message => messages.push(message) });
   window.wve = { codeId: 'test', config: { enableMovingElements: true } };
@@ -175,5 +181,38 @@ describe('align buttons', () => {
     assert.deepEqual(enabled($), ['align-horizontal-left', 'align-horizontal-justify']);
     click([110, 10], { ctrlKey: true });
     assert.deepEqual(enabled($), ['align-horizontal-left']);
+  });
+});
+
+describe('elements inserted by scripts', () => {
+  const host = `${page}<div id="host"><span id="injected" data-script>i</span></div>`;
+  const hostLayout = { ...layout, host: [300, 300, 100, 100], injected: [310, 310, 20, 20] };
+  it('selects the element in the source that contains the clicked one', async () => {
+    const { selectedIds, click } = await setup(host, hostLayout);
+    click([315, 315]);
+    assert.deepEqual(selectedIds(), ['host']);
+  });
+  it('does not select them by a selection rectangle', async () => {
+    // The rectangle is inside the host, which is therefore not selected either
+    const { selectedIds, drag } = await setup(host, { ...hostLayout, 'wve-selector': [305, 305, 10, 10] });
+    drag([305, 305], [315, 315]);
+    assert.deepEqual(selectedIds(), []);
+  });
+});
+
+describe('code ranges after an edit', () => {
+  const ranges = '<p id="a"></p><span id="injected" data-script></span><p id="b"></p>';
+  const rangeOf = el => [+el.dataset.wveCodeStart, +el.dataset.wveCodeEnd];
+  it('updates the code range of each element found by its range before the edit', async () => {
+    const { app, $ } = await setup(ranges, {});
+    const [a, b] = [rangeOf($('a')), rangeOf($('b'))];
+    // The range of `b` moves to that of `a`, and that of `a` moves further
+    app.applyCodeRanges([
+      { from: { start: a[0], end: a[1] }, start: 1, end: 2 },
+      { from: { start: b[0], end: b[1] }, start: a[0], end: a[1] }
+    ]);
+    assert.deepEqual(rangeOf($('a')), [1, 2]);
+    assert.deepEqual(rangeOf($('b')), a);
+    assert.equal($('injected').hasAttribute('data-wve-code-start'), false);
   });
 });
