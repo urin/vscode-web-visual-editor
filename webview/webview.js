@@ -517,11 +517,6 @@ class WebVisualEditor {
   onKeyDown = event => {
     const kbd = this.keyboard;
     const prev = { ...kbd };
-    if (event.ctrlKey && ['+', '=', '-'].includes(event.key)) {
-      this.updateZoom(event.key === '-' ? -1 : 1);
-      event.preventDefault();
-      return;
-    }
     switch (event.key) {
       case 'Escape':
         this.deselect();
