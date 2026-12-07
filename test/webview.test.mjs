@@ -112,7 +112,34 @@ describe('moving by drag', () => {
     click([30, 30]);
     drag([30, 30], [40, 35]);
     assert.equal($('box').style.left, '20px');
-    assert.equal(sent('edit').length, 1);
+    assert.deepEqual(
+      sent('edit').map(message => ({ ...message.data[0].operations.at(-1).properties })),
+      [{ left: '20px', top: '15px' }]
+    );
+  });
+  it('sends only the moved properties', async () => {
+    const { click, drag, sent } = await setup(page, layout);
+    click([30, 30]);
+    drag([30, 30], [30, 40]);
+    assert.deepEqual(
+      sent('edit').map(message => ({ ...message.data[0].operations.at(-1).properties })),
+      [{ top: '20px' }]
+    );
+  });
+  it('carries the earlier moved properties to the last operation', async () => {
+    const { app, $, click, sent } = await setup(page, layout);
+    click([30, 30]);
+    app.beginStyleEdit();
+    $('box').style.left = '30px';
+    app.finishStyleEdit('move');
+    app.beginStyleEdit();
+    $('box').style.top = '30px';
+    app.finishStyleEdit('move');
+    app.emitCodeEdits();
+    assert.deepEqual(
+      sent('edit').map(message => ({ ...message.data[0].operations.at(-1).properties })),
+      [{ left: '30px', top: '30px' }]
+    );
   });
   it('ignores a slight movement while clicking', async () => {
     const { $, click, drag, sent } = await setup(page, layout);
@@ -151,7 +178,10 @@ describe('duplicating by drag with Control', () => {
     click([150, 80]);
     drag([150, 80], [160, 80], { ctrlKey: true });
     assert.equal($('box').style.left, '10px');
-    assert.equal(sent('duplicate').length, 1);
+    assert.deepEqual(
+      sent('duplicate').map(message => ({ ...message.data[0].properties })),
+      [{ left: '20px' }]
+    );
   });
   it('toggles the selection instead of duplicating on a slight movement', async () => {
     const { app, $, click, drag, sent } = await setup(page, layout);

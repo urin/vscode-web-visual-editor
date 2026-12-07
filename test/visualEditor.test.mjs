@@ -47,10 +47,10 @@ async function open(html) {
   return { send, updated, panel };
 }
 
-const html = '<!DOCTYPE html><html><body><div style="left: 1px">x</div></body></html>';
+const html = '<!DOCTYPE html><html><body><div style="color: #dfd; left: 1px">x</div></body></html>';
 const div = { start: html.indexOf('<div'), end: html.indexOf('</body>') };
 const move = codeRange => ({
-  type: 'edit', data: [{ codeRange, operations: [{ type: 'move', style: 'left: 2px;' }] }]
+  type: 'edit', data: [{ codeRange, operations: [{ type: 'move', properties: { left: '2px' } }] }]
 });
 
 describe('edits in the WebView', () => {
@@ -60,7 +60,7 @@ describe('edits in the WebView', () => {
     await send(move(div));
     assert.deepEqual(
       mock.appliedEdits.flatMap(edit => edit.operations.map(operation => operation.text)),
-      ['style="left: 2px;"']
+      ['style="color: #dfd; left: 2px"']
     );
     assert.equal(updated.length, 0);
   });

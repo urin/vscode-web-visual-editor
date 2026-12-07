@@ -368,14 +368,26 @@ class WebVisualEditor {
       this.moversBeforeEdit = new Map(this.movers.values().map(el => [el, el.cloneNode(true)]));
     }
   }
+  // Position properties set to a moved element, so that the extension rewrites only them in
+  // the source rather than the whole style attribute, which the browser serializes in its way
+  movedPropertiesOf(el) {
+    const before = this.moversBeforeEdit.get(el).style;
+    return Object.fromEntries(
+      [el.dataset.wvePropX, el.dataset.wvePropY]
+        .filter(prop => el.style[prop] && el.style[prop] !== before[prop])
+        .map(prop => [prop, el.style[prop]])
+    );
+  }
   finishStyleEdit(type) {
     if (!wve.config.enableMovingElements) { return; }
     this.movers.forEach(element => {
       const style = element.getAttribute('style');
       if (style === this.moversBeforeEdit.get(element).getAttribute('style')) { return; }
-      const operation = { type, style };
+      const operation = { type, properties: this.movedPropertiesOf(element) };
       const updated = this.codeEdits.some(edit => {
         if (edit.element === element) {
+          // NOTE The extension applies only the last operation, so it carries the earlier ones
+          operation.properties = { ...edit.operations.at(-1).properties, ...operation.properties };
           edit.operations.push(operation);
           return true;
         }
@@ -656,7 +668,7 @@ class WebVisualEditor {
       if (style === this.moversBeforeEdit.get(el).getAttribute('style')) { return; }
       data.push({
         codeRange: { start: +el.dataset.wveCodeStart, end: +el.dataset.wveCodeEnd },
-        style
+        properties: this.movedPropertiesOf(el)
       });
     });
     this.restoreMovers();

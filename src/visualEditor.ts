@@ -243,7 +243,7 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
       const operation = codeEdit.operations.at(-1);
       if (!operation) { return; }
       const location = this.sourceLocationOf(code, cache, codeEdit.codeRange);
-      const styleEdit = styleAttributeEdit(text, location.startTag!, operation.style);
+      const styleEdit = styleAttributeEdit(text, location.startTag!, operation.properties);
       if (!styleEdit) { return; }
       shouldEdit = true;
       edit.replace(
@@ -265,7 +265,7 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
     event.data.forEach((duplicate: any) => {
       const location = this.sourceLocationOf(code, cache, duplicate.codeRange);
       let copy = text.slice(location.startOffset, location.endOffset);
-      const styleEdit = styleAttributeEdit(text, location.startTag!, duplicate.style);
+      const styleEdit = styleAttributeEdit(text, location.startTag!, duplicate.properties);
       if (styleEdit) {
         copy = copy.slice(0, styleEdit.start - location.startOffset)
           + styleEdit.text
