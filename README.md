@@ -23,14 +23,14 @@ Edit HTML files visually in real-time.
 #### `webVisualEditor.enableMovingElements`
 Enable drag-to-move and keyboard nudge for positioned elements. Default: `true`.
 
-> [!TIP]
-> When `enableMovingElements` is enabled, moving an element rewrites its tag using VSCode's HTML formatting. To avoid inconsistent indentation, **format the entire document before starting visual editing** (`Shift+Alt+F`).
-
 #### `webVisualEditor.formatOnPaste`
 Whether to format the range pasted in the preview: `editor` follows `editor.formatOnPaste`, `always` always formats, and `never` never formats. Default: `editor`.
 
 > [!NOTE]
 > Some formatters (e.g. Biome for HTML) do not support range formatting and show an error. Set `never` to paste without formatting.
+
+> [!TIP]
+> When formatting, the pasted range is formatted with the indentation of the document. To avoid inconsistent indentation, **format the entire document before pasting** (`Shift+Alt+F`).
 
 #### `webVisualEditor.allowScript`
 Allow `<script>` tags and `on*` event attributes to run inside the WebView. Default: `true`.
