@@ -83,9 +83,6 @@ class WebVisualEditor {
     el.setAttribute('draggable', 'false');
     el.dataset.wvePropX = propX;
     el.dataset.wvePropY = propY;
-    // NOTE Round since the computed value of a zoomed element can be fractional
-    if (x.value !== 'auto') { el.style[propX] = Math.round(x.value) + 'px'; }
-    if (y.value !== 'auto') { el.style[propY] = Math.round(y.value) + 'px'; }
     this.movables.push(el);
   }
   initSelector() {

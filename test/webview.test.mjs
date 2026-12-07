@@ -35,11 +35,15 @@ async function setup(bodyHtml, rects) {
     window.document.querySelectorAll('body *:not([id^=wve-], [id^=wve-] *)')
   ).findLast(el => isPointIn(el, x, y) && !el.parentElement.closest('[wve-selected]'))
     ?? window.document.body;
+  // Compute styles from inline ones
   window.Element.prototype.computedStyleMap = function () {
-    return new Map(['left', 'right', 'top', 'bottom'].map(prop => {
-      const value = parseFloat(this.style[prop]);
-      return [prop, Number.isNaN(value) ? { value: 'auto' } : { value, unit: 'px' }];
-    }));
+    return new Map([
+      ['position', { value: this.style.position || 'static' }],
+      ...['left', 'right', 'top', 'bottom'].map(prop => {
+        const value = parseFloat(this.style[prop]);
+        return [prop, Number.isNaN(value) ? { value: 'auto' } : { value, unit: 'px' }];
+      })
+    ]);
   };
   window.eval(`${source}\nwindow.WebVisualEditor = WebVisualEditor;`);
   const app = new window.WebVisualEditor();
@@ -124,6 +128,20 @@ describe('moving by drag', () => {
     assert.deepEqual(selectedIds(), ['box']);
     assert.equal($('box').style.left, '10px');
     assert.equal(sent('edit').length, 0);
+  });
+});
+
+describe('registering movable elements', () => {
+  it('keeps fractional positions until moved', async () => {
+    const { app, $, click, drag } = await setup(
+      '<div id="card" style="position: absolute; left: 10.5px; top: 20.25px"></div>',
+      { card: [10, 20, 50, 50] }
+    );
+    app.registerMovableIfApplicable($('card'));
+    assert.equal($('card').getAttribute('style'), 'position: absolute; left: 10.5px; top: 20.25px');
+    click([30, 30]);
+    drag([30, 30], [40, 30]);
+    assert.equal($('card').style.left, '21px');
   });
 });
 
