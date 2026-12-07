@@ -64,4 +64,23 @@ describe('edits in the WebView', () => {
     );
     assert.equal(updated.length, 0);
   });
+  it('refresh the WebView when the element is not found in the source', async () => {
+    const { send, updated, panel } = await open(html);
+    await send(move({ start: div.start, end: div.end + 1 }));
+    assert.deepEqual(updated, [panel.webview]);
+    assert.equal(mock.warnings.length, 1);
+  });
+  it('refresh the WebView when the source cannot be edited', async () => {
+    const { send, updated, panel } = await open(html);
+    mock.applyEditResult = false;
+    await send(move(div));
+    assert.deepEqual(updated, [panel.webview]);
+    assert.equal(mock.warnings.length, 1);
+  });
+  it('do not refresh the WebView closed while editing the source', async () => {
+    const { send, updated } = await open(html);
+    mock.applyEditResult = false;
+    await send(move(div), { closing: true });
+    assert.deepEqual(updated, []);
+  });
 });

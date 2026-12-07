@@ -162,9 +162,7 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
           this.selectElements(code, event);
           break;
         case 'edit':
-          if (this.editElements(code, event)) {
-            this.editedBy.add(panel);
-          }
+          this.reflectEdits(panel, code, event);
           break;
         case 'delete':
           this.deleteElements(code, this.getNiceRanges(code, event.data));
@@ -204,7 +202,35 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
     });
   }
 
-  // Reflect edits on WebView to source code
+  // Reflect edits on WebView to source code, refreshing the WebView if it fails so that the
+  // WebView is not left out of sync with the source
+  private reflectEdits(panel: vscode.WebviewPanel, code: vscode.TextDocument, event: any) {
+    const refresh = (reason: unknown) => {
+      this.editedBy.delete(panel);
+      console.error(reason);
+      // NOTE The panel may have been closed while editing the source
+      if (!this.codes.get(code)?.has(panel)) { return; }
+      vscode.window.showWarningMessage(
+        'Failed to reflect the edit in the preview to the source. The preview was refreshed.'
+      );
+      this.updateWebview(panel.webview, code);
+    };
+    let applying: Thenable<boolean> | null;
+    try {
+      applying = this.editElements(code, event);
+    } catch (error) {
+      refresh(error);
+      return;
+    }
+    if (!applying) { return; }
+    this.editedBy.add(panel);
+    applying.then(
+      applied => { if (!applied) { refresh(`Failed to edit ${code.fileName}`); } },
+      refresh
+    );
+  }
+
+  // Edit the source as edited on WebView. Returns null if nothing changes.
   // NOTE Rewrite only the style attribute in the source rather than re-serializing the
   // element, so that the rest of the markup (e.g. self-closing SVG tags) stays as written.
   private editElements(code: vscode.TextDocument, event: any) {
@@ -227,10 +253,7 @@ export class VisualEditorProvider implements vscode.CustomTextEditorProvider {
         { needsConfirmation: false, label: 'Edit on WebView' }
       );
     });
-    if (shouldEdit) {
-      vscode.workspace.applyEdit(edit);
-    }
-    return shouldEdit;
+    return shouldEdit ? vscode.workspace.applyEdit(edit) : null;
   }
 
   // Insert a copy of each element, with the given style, right after the element
