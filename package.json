@@ -38,7 +38,10 @@
     "pretest": "npm run compile-tests && npm run compile && npm run lint",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"test/**/*.test.mjs\"",
     "check-types": "tsc --noEmit",
-    "lint": "eslint src --ext ts"
+    "lint": "eslint src --ext ts",
+    "publish:openvsx": "ovsx publish",
+    "publish:marketplace": "vsce publish",
+    "release": "npm run publish:marketplace && npm run publish:openvsx"
   },
   "dependencies": {
     "he": "^1.2.0",
